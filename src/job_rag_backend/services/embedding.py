@@ -14,13 +14,3 @@ class EmbeddingService:
         vectors = self.model.encode(texts, normalize_embeddings=True)
 
         return vectors.tolist()
-
-
-service = EmbeddingService()
-
-sentence = "I am currently boxing for health."
-
-vector = service.embed(sentence)
-
-print(len(vector))
-print(vector[:5])

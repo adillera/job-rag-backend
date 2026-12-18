@@ -30,35 +30,3 @@ class SemanticSearchService:
         results.sort(key=lambda result: result["score"], reverse=True)
 
         return results[:top_k]
-
-
-documents = [
-    "Developed a fleet management application using Ruby on Rails.",
-    "Implemented vehicle maintenance tracking and inspection workflows.",
-    "Created automated reporting features using PostgreSQL.",
-    "Built an inventory management application for retail stores.",
-    "Designed a customer authentication system.",
-    "Implemented API endpoints for multiple clients.",
-    "Optimized database and fixed N+1 queries.",
-    "Field work related to vehicle inspections.",
-]
-
-
-embedding_service = EmbeddingService()
-
-search_service = SemanticSearchService(embedding_service=embedding_service)
-
-
-query = """
-Looking for a developer experienced in building
-inventry management applications.
-"""
-
-
-results = search_service.search(query=query, documents=documents, top_k=5)
-
-
-for result in results:
-    print(f"Score: {result['score']:.4f}")
-    print(f"Experience: {result['text']}")
-    print("-" * 50)
