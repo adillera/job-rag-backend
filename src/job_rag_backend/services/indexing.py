@@ -14,12 +14,14 @@ async def index_experience(
     session: AsyncSession,
     embedding_service: EmbeddingService,
 ) -> int:
+
     chunks = job_experience_chunker(experience)
 
-    if not chunks:
-        return 0
+    # Generate embeddings before modifying existing records.
+    vectors = []
 
-    vectors = await run_in_threadpool(embedding_service.embed_many, chunks)
+    if chunks:
+        vectors = await run_in_threadpool(embedding_service.embed_many, chunks)
 
     job_chunks = [
         JobChunk(
@@ -30,7 +32,7 @@ async def index_experience(
             content=chunk,
             embedding=vector,
         )
-        for chunk, vector in zip(chunks, vectors)
+        for chunk, vector in zip(chunks, vectors, strict=True)
     ]
 
     try:

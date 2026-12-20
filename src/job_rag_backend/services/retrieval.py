@@ -15,6 +15,10 @@ async def search_experiences(
     job_title: str | None = None,
     min_years_experience: int | None = None,
 ) -> list[dict]:
+
+    if top_k < 1:
+        raise ValueError("top_k must be at least 1")
+
     query_vector = await run_in_threadpool(embedding_service.embed, query)
 
     distance = JobChunk.embedding.cosine_distance(query_vector)
@@ -27,7 +31,7 @@ async def search_experiences(
     if job_title:
         statement = statement.where(JobChunk.job_title.ilike(f"%{job_title}%"))
 
-    if min_years_experience:
+    if min_years_experience is not None:
         statement = statement.where(JobChunk.years_experience >= min_years_experience)
 
     statement = statement.order_by(distance).limit(top_k)
