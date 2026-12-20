@@ -12,6 +12,8 @@ from job_rag_backend.schemas import (
     ChunkCreateRequest,
 )
 from job_rag_backend.services.chunking import job_experience_chunker
+from job_rag_backend.services.indexing import index_experience as index_job_experience
+from job_rag_backend.services.retrieval import search_experiences
 
 
 @asynccontextmanager
@@ -56,32 +58,21 @@ async def search(
     session: AsyncSession = Depends(get_session),
     embedding_service: EmbeddingService = Depends(get_embedding_service),
 ):
-    query_vector = await run_in_threadpool(embedding_service.embed, payload.query)
 
-    distance = JobChunk.embedding.cosine_distance(query_vector)
-
-    statement = (
-        select(JobChunk, distance.label("distance"))
-        .order_by(distance)
-        .limit(payload.top_k)
+    results = await search_experiences(
+        query=payload.query,
+        session=session,
+        embedding_service=embedding_service,
+        top_k=payload.top_k,
+        company=payload.company,
+        job_title=payload.job_title,
+        min_years_experience=payload.min_years_experience,
     )
-
-    result = await session.execute(statement)
-
-    rows = result.all()
 
     return {
         "query": payload.query,
-        "results": [
-            {
-                "id": chunk.id,
-                "company": chunk.company,
-                "job_title": chunk.job_title,
-                "content": chunk.content,
-                "score": 1 - float(distance_value),
-            }
-            for chunk, distance_value in rows
-        ],
+        "total_results": len(results),
+        "results": results,
     }
 
 
@@ -121,3 +112,24 @@ async def create_chunk(
     await session.refresh(chunk)
 
     return {"id": chunk.id, "content": chunk.content, "company": chunk.company}
+
+
+@app.post("/experiences/{experience_id}/index")
+async def index_eperience_route(
+    experience_id: int,
+    payload: JobExperienceRequest,
+    session: AsyncSession = Depends(get_session),
+    embedding_service: EmbeddingService = Depends(get_embedding_service),
+):
+    count = await index_job_experience(
+        experience_id=experience_id,
+        experience=payload,
+        session=session,
+        embedding_service=embedding_service,
+    )
+
+    return {
+        "experience_id": experience_id,
+        "chunks_indexed": count,
+        "message": "Experience indexed successfully",
+    }
