@@ -1,5 +1,5 @@
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Depends, Request
+from fastapi import FastAPI, Depends, Request, HTTPException
 from starlette.concurrency import run_in_threadpool
 from sqlalchemy import text, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,10 +10,14 @@ from job_rag_backend.schemas import (
     SearchRequest,
     JobExperienceRequest,
     ChunkCreateRequest,
+    ResumeGenerationRequest,
 )
 from job_rag_backend.services.chunking import job_experience_chunker
 from job_rag_backend.services.indexing import index_experience as index_job_experience
 from job_rag_backend.services.retrieval import search_experiences
+from openai import AsyncOpenAI, OpenAIError
+from job_rag_backend.config import settings
+from job_rag_backend.services.llm import OpenAIResumeService
 
 
 @asynccontextmanager
@@ -24,14 +28,29 @@ async def lifespan(app: FastAPI):
         await connection.run_sync(Base.metadata.create_all)
 
     app.state.embedding_service = EmbeddingService()
+    app.state.openai_client = AsyncOpenAI(
+        api_key=settings.openai_api_key.get_secret_value()
+    )
+    app.state.resume_service = OpenAIResumeService(
+        client=app.state.openai_client, model=settings.openai_model
+    )
 
     yield
 
     await engine.dispose()
+    await app.state.openai_client.close()
 
 
 def get_embedding_service(request: Request) -> EmbeddingService:
     return request.app.state.embedding_service
+
+
+def get_openai_client(request: Request) -> AsyncOpenAI:
+    return request.app.state.openai_client
+
+
+def get_resume_service(request: Request) -> OpenAIResumeService:
+    return request.app.state.resume_service
 
 
 app = FastAPI(
@@ -133,3 +152,39 @@ async def index_eperience_route(
         "chunks_indexed": count,
         "message": "Experience indexed successfully",
     }
+
+
+@app.post("/resume/generate")
+async def generate_resume(
+    payload: ResumeGenerationRequest,
+    session: AsyncSession = Depends(get_session),
+    embedding_service: EmbeddingService = Depends(get_embedding_service),
+    resume_service: OpenAIResumeService = Depends(get_resume_service),
+):
+
+    # 1. Retrieve relevant experiences
+    retrieved_chunks = await search_experiences(
+        query=payload.job_description,
+        session=session,
+        embedding_service=embedding_service,
+        top_k=payload.top_k,
+    )
+
+    if not retrieved_chunks:
+        raise HTTPException(
+            status_code=404, detail="No relevant job experiences were found."
+        )
+
+    # 2. Generate tailored resume using OpenAI
+    try:
+        resume = await resume_service.generate_resume(
+            job_description=payload.job_description, retrieved_chunks=retrieved_chunks
+        )
+
+    except OpenAIError as exc:
+        raise HTTPException(
+            status_code=502, detail="OpenAI generation request failed."
+        ) from exc
+
+    # 3. Return the result
+    return {"resume": resume.model_dump(), "sources": retrieved_chunks}
